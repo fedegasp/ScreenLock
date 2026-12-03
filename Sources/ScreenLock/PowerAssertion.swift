@@ -96,16 +96,27 @@ final class PowerAssertion: KeepAwakeStrategy {
         heartbeat?.invalidate()
         heartbeat = nil
 
-        let systemStatus = IOPMAssertionRelease(systemAssertionID)
-        if systemStatus != kIOReturnSuccess {
-            Log.power.error("Releasing the system-sleep assertion failed: \(describe(status: systemStatus))")
-        }
-
-        let displayStatus = IOPMAssertionRelease(displayAssertionID)
-        if displayStatus != kIOReturnSuccess {
-            Log.power.error("Releasing the display-sleep assertion failed: \(describe(status: displayStatus))")
-        }
+        release(&systemAssertionID, "system-sleep")
+        release(&displayAssertionID, "display-sleep")
+        // Easy to forget, because it is created by DeclareUserActivity rather
+        // than by us: left behind it keeps the Mac awake (UserIsActive, visible
+        // in `pmset -g assertions`) until its own 15-minute timeout expires,
+        // long after the screen has been unlocked.
+        release(&userActivityAssertionID, "user-activity")
 
         Log.power.notice("Power assertions released")
+    }
+
+    /// Releases `id` and clears it, doing nothing if nothing was ever created.
+    /// Clearing matters: a released id must not be released twice, nor handed
+    /// back to `IOPMAssertionDeclareUserActivity` on the next lock, which would
+    /// have it re-use an assertion that no longer exists.
+    private func release(_ id: inout IOPMAssertionID, _ label: String) {
+        guard id != 0 else { return }
+        let status = IOPMAssertionRelease(id)
+        id = 0
+        if status != kIOReturnSuccess {
+            Log.power.error("Releasing the \(label) assertion failed: \(describe(status: status))")
+        }
     }
 }
